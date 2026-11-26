@@ -6,43 +6,58 @@ python3 -m http.server 8000
 
 ```mermaid
 flowchart TD
-    A[robot.config.js] --> B[robot.js]
-    C[math.js] --> D[ik.solver.js]
-    C ---> B
-    B --> D
-    B --> E[robot.visual.js]
-    F[three.utils.js] --> E
-    F --> G[target.marker.js]
-    B --> H[manipulability.js]
-    C --> H
-    E --> I[sim.js]
-    G --> I
-    D --> I
-    H --> I
-    J[ui.js] --> I
-    B --> I
-```
+    RC[robot.config.js] --> R[robot.js]
+    M[math.js] --> R
+    M --> IK[ik.solver.js]
+    R --> IK
 
+    R --> IR[ik.runner.js]
+    IK --> IR
+
+    IR --> JC[joint.controller.js]
+
+    R --> RV[robot.visual.js]
+    TU[three.utils.js] --> RV
+
+    R --> EV[ellipsoid.visual.js]
+    TU --> TM[target.marker.js]
+
+    ST[scene.stage.js] --> SIM[sim.js]
+    RV --> SIM
+    EV --> SIM
+    TM --> SIM
+    KT[kin.table.js] --> SIM
+    UI[ui.panel.js] --> SIM
+    DU[dom.utils.js] --> UI
+
+    IR --> SIM
+    JC --> SIM
+    IK --> SIM
+    R --> SIM
+    SC[sim.config.js] --> SIM
+```
 
 ```md
 ├── sim.html
 ├── sim.css
-├── sim.js                    # archestration
-├── sim.config.js                    
+├── sim.js                    # Application orchestration
+├── sim.config.js             # Simulation and UI configuration
 │
 ├── core/
-│   ├── math.js               # 
-│   ├── robot.config.js
-│   ├── robot.js              # kinematics
-│   └── ik.solver.js
+│   ├── math.js               # Mathematical utilities
+│   ├── robot.config.js       # Robot parameters and joint configuration
+│   ├── robot.js              # Robot model and kinematics (FK, Jacobian)
+│   ├── joint.controller.js   # Direct joint-space control
+│   ├── ik.runner.js          # IK execution and state management
+│   └── ik.solver.js          # Inverse kinematics algorithms
 │
 └── view/
-    ├── three.utils.js
-    ├── robot.visual.js       
-    ├── ellipsoid.visual.js
-    ├── target.marker.js      # 
-    ├── scene.stage.js   
-    ├── kin.table.js
-    ├── dom.utils.js
-    └── ui.panel.js
+    ├── three.utils.js        # Three.js utility functions
+    ├── robot.visual.js       # Robot model rendering
+    ├── ellipsoid.visual.js   # Manipulability ellipsoid visualization
+    ├── target.marker.js      # Target marker and interaction
+    ├── scene.stage.js        # Three.js scene, camera, renderer, controls
+    ├── kin.table.js          # Kinematic information display
+    ├── dom.utils.js          # DOM utilities
+    └── ui.panel.js           # User interface and event handling
 ```

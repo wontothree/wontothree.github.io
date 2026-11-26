@@ -8,6 +8,14 @@
     />
     <title>5-DOF Arm Studio</title>
     <link rel="stylesheet" href="./sim.css"/>
+
+    <!-- Three.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+    <!-- Three.js Controls -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/TransformControls.js"></script>
+
+    <script type="module" src="./sim.js"></script>
   </head>
   <body>
     <div class="app">
@@ -29,7 +37,7 @@
               <div><i style="background: #94a3b8"></i>Position Error</div>
             </div>
           </section>
-          <section class="panel">
+          <!-- <section class="panel">
             <div class="head">
               <h2>Velocity Kinematics</h2>
               <span class="tag">V = J(θ) θ̇</span>
@@ -64,7 +72,7 @@
                 <div class="ell-s" id="ell-s"></div>
               </div>
             </div>
-          </section>
+          </section> -->
         </div>
         <aside>
           <section class="panel jp">
@@ -74,7 +82,7 @@
             </div>
             <div class="body" id="joints"></div>
           </section>
-          <section class="panel">
+          <!-- <section class="panel">
             <div class="head">
               <h2>Cartesian Target</h2>
               <span class="tag">WORLD POSITION</span>
@@ -160,18 +168,268 @@
                 ><button id="reset">Reset</button>
               </div>
             </div>
-          </section>
+          </section> -->
         </aside>
       </div>
     </div>
 
-    <!-- Three.js -->
-    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-    <!-- Three.js Controls -->
-    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/TransformControls.js"></script>
+    <!-- ===================== DANCE UI (HTML + CSS only) ===================== -->
+    <style>
+      .dz-dock {
+        --dz-line: #e2e8f0;
+        --dz-muted: #64748b;
+        --dz-blue: #3b82f6;
+        --dz-violet: #8b5cf6;
 
-    <!-- <script src="sim.js" defer></script> -->
-    <script type="module" src="./sim.js"></script>
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        z-index: 10;
+        width: 320px;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        padding: 14px;
+        display: grid;
+        gap: 14px;
+        background: rgba(255, 255, 255, 0.95);
+        border: 1px solid var(--dz-line);
+        border-radius: 14px;
+        box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+        font: 13px/1.5 Inter, system-ui, -apple-system, sans-serif;
+        color: #1e293b;
+      }
+
+      .dz-dock h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+
+      .dz-sec {
+        display: grid;
+        gap: 10px;
+      }
+
+      .dz-row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .dz-btn {
+        border: 1px solid var(--dz-line);
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        color: #475569;
+        background: #f1f5f9;
+        transition: all 0.15s;
+      }
+
+      .dz-btn:hover {
+        background: #e2e8f0;
+      }
+
+      .dz-btn.active {
+        color: #fff;
+        background: linear-gradient(100deg, #6366f1, #3b82f6);
+        border-color: transparent;
+      }
+
+      .dz-up {
+        padding: 12px;
+        border: 1px dashed #c7d2fe;
+        border-radius: 8px;
+        text-align: center;
+        background: #f8faff;
+      }
+
+      .dz-up input {
+        display: none;
+      }
+
+      .dz-up label {
+        display: block;
+        cursor: pointer;
+        color: var(--dz-blue);
+        font-weight: 600;
+      }
+
+      .dz-fname {
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--dz-muted);
+      }
+
+      .dz-dock audio {
+        width: 100%;
+        height: 36px;
+      }
+
+      .dz-mon {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+        padding: 10px;
+        border-radius: 8px;
+        background: #f1f5f9;
+        font-size: 11px;
+      }
+
+      .dz-mon span {
+        display: block;
+        color: var(--dz-muted);
+      }
+
+      .dz-mon strong {
+        color: var(--dz-blue);
+        font-family: monospace;
+        font-size: 13px;
+      }
+
+      .dz-bar {
+        height: 6px;
+        margin-top: 3px;
+        border-radius: 3px;
+        background: #e2e8f0;
+        overflow: hidden;
+      }
+
+      .dz-bar i {
+        display: block;
+        width: 0;
+        height: 100%;
+        background: var(--dz-violet);
+      }
+
+      .dz-info {
+        font-size: 12px;
+        color: var(--dz-muted);
+        line-height: 1.5;
+      }
+
+      .dz-now {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--dz-violet);
+      }
+
+      .dz-gi label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        color: #334155;
+      }
+
+      .dz-gi input[type="range"] {
+        width: 100%;
+        margin-top: 4px;
+        accent-color: var(--dz-blue);
+      }
+
+      @media (max-width: 900px) {
+        .dz-dock {
+          position: static;
+          width: auto;
+          margin: 12px;
+          max-height: none;
+        }
+      }
+    </style>
+
+    <div class="dz-dock">
+      <!-- Music Upload -->
+      <section class="dz-sec">
+        <h2>Music Upload</h2>
+        <div class="dz-row">
+          <button class="dz-btn" id="dance-toggle">🎵 Dance: OFF</button>
+          <button class="dz-btn active" id="mode-file">📁 File</button>
+          <button class="dz-btn" id="mode-mic">🎙️ Mic</button>
+          <button class="dz-btn" id="dz-reset">Reset</button>
+        </div>
+
+        <div class="dz-up" id="file-box">
+          <label for="fin">🎵 음악 파일 선택 (mp3, wav …)</label>
+          <input type="file" id="fin" accept="audio/*" />
+          <div id="fname" class="dz-fname">선택된 파일 없음</div>
+        </div>
+
+        <audio id="player" controls style="display: none"></audio>
+
+        <div class="dz-mon">
+          <div>
+            <span>Tempo (BPM)</span>
+            <strong id="m-bpm">-</strong>
+          </div>
+          <div>
+            <span>Beat in Bar</span>
+            <strong id="m-bar">-</strong>
+          </div>
+          <div>
+            <span>Tempo Lock</span>
+            <strong id="m-conf">0%</strong>
+            <div class="dz-bar"><i id="b-conf"></i></div>
+          </div>
+          <div>
+            <span>Energy</span>
+            <strong id="m-int">0%</strong>
+            <div class="dz-bar"><i id="b-int"></i></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dance Plan -->
+      <section class="dz-sec">
+        <h2>🗺️ Dance Plan (곡 구조 분석)</h2>
+        <div id="plan-info" class="dz-info">
+          음악 파일을 올리면 곡 전체를 분석해 구간별 감정과 choreography를 설계합니다.
+        </div>
+        <div id="plan"></div>
+        <div id="plan-now" class="dz-now"></div>
+      </section>
+
+      <!-- Emotion -->
+      <section class="dz-sec">
+        <h2>Emotion</h2>
+        <div class="dz-row" id="emo">
+          <button class="dz-btn active" data-k="neutral">🤖 기본</button>
+          <button class="dz-btn" data-k="joy">😄 기쁨</button>
+          <button class="dz-btn" data-k="calm">😌 평온</button>
+          <button class="dz-btn" data-k="sad">😢 슬픔</button>
+          <button class="dz-btn" data-k="anger">😠 분노</button>
+          <button class="dz-btn" data-k="dreamy">🌙 몽환</button>
+          <button class="dz-btn" data-k="spooky">👻 스푸키</button>
+          <button class="dz-btn" data-k="groovy">🕺 그루비</button>
+          <button class="dz-btn" data-k="headbang">🤘 헤드뱅잉</button>
+          <button class="dz-btn" data-k="shoulder_bounce">💥 어깨 바운스</button>
+          <button class="dz-btn" data-k="hyped">🔥 흥분</button>
+          <button class="dz-btn" data-k="hip_twerk">🍑 엉덩이 댄스</button>
+          <button class="dz-btn" data-k="auto">🧠 자동(곡 분석)</button>
+        </div>
+        <div id="emo-desc" class="dz-info">중립적인 자세로 가볍게 리듬을 탐.</div>
+      </section>
+
+      <!-- Feel & Sync -->
+      <section class="dz-sec">
+        <h2>Feel &amp; Sync</h2>
+        <div class="dz-gi">
+          <label>
+            <b>Feel (동작 크기)</b>
+            <span id="vf">100%</span>
+          </label>
+          <input type="range" id="sf" min="40" max="160" value="100" />
+        </div>
+        <div class="dz-gi">
+          <label>
+            <b>Sync Offset (싱크 보정)</b>
+            <span id="vo">0ms</span>
+          </label>
+          <input type="range" id="so" min="-200" max="200" value="0" />
+        </div>
+      </section>
+    </div>
+    <!-- ===================== /DANCE UI ===================== -->
+
   </body>
 </html>

@@ -1,8 +1,8 @@
 // sim.config.js
 export const SIM_CONFIG = {
   // Master switches
-  enableTargetMarker: true,
-  enableTrail: true,
+  enableTargetMarker: false,
+  enableTrail: false,
 
   // Timing
   dt: 1 / 60,

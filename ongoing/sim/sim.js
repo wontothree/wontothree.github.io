@@ -2,6 +2,7 @@ import { ROBOT_CONFIG } from "./core/robot.config.js";
 import { Robot } from "./core/robot.js";
 import { IKSolver } from "./core/ik.solver.js";
 import { IKRunner } from "./core/ik.runner.js";
+import { JointController } from "./core/joint.controller.js";
 import { rank } from "./core/math.js";
 
 import { SIM_CONFIG } from "./sim.config.js";
@@ -15,9 +16,12 @@ import { KinTable } from "./view/kin.table.js";
 import { vec } from "./view/three.utils.js";
 import { TargetMarker } from "./view/target.marker.js";
 
+import { DanceController } from "./dance.js";
+
 /* =========================================
    SIMULATOR
-   Orchestrates core (robot, IK runner) and view (scene, panel, tables).
+   Orchestrates core (robot, IK runner,
+   joint controller) and view components.
    All tunable constants live in sim.config.js.
    ========================================= */
 
@@ -37,7 +41,7 @@ class Simulator {
     this.names = config.joints.map((j) => j.name);
 
     /* =====================================
-       IK RUNNER (joint state + stepping)
+       IK RUNNER
        ===================================== */
 
     this.runner = new IKRunner({
@@ -47,6 +51,12 @@ class Simulator {
       control: this.cfg.control,
       dt: this.cfg.dt,
     });
+
+    /* =====================================
+       JOINT CONTROLLER
+       ===================================== */
+
+    this.jointController = new JointController(this.runner);
 
     /* =====================================
        SCENE VIEW
@@ -93,9 +103,6 @@ class Simulator {
 
     /* =====================================
        TARGET MARKER (+ POSITION ERROR LINE)
-       - Always created
-       - When enableTargetMarker is false, the ball, arrows,
-         foot, stem and error line are all hidden
        ===================================== */
 
     this.marker = new TargetMarker({
@@ -133,15 +140,20 @@ class Simulator {
       names: this.names,
       limits: this.limits,
       q: this.runner.q,
+
       handlers: {
         onJointInput: (i, value) => this.onJointInput(i, value),
 
         onControlChange: (key, value) => {
-          if (value !== undefined) this.runner.setControl({ [key]: value });
+          if (value !== undefined) {
+            this.runner.setControl({ [key]: value });
+          }
         },
 
         onMethodChange: (method) => {
-          if (method !== undefined) this.runner.setControl({ method });
+          if (method !== undefined) {
+            this.runner.setControl({ method });
+          }
         },
 
         onTargetChange: () => this.onTargetChange(),
@@ -153,7 +165,9 @@ class Simulator {
     });
 
     // Pick up the initial IK parameters from the DOM
-    this.runner.setControl(this.ui.readControls(this.runner.control));
+    this.runner.setControl(
+      this.ui.readControls(this.runner.control),
+    );
 
     /* =====================================
        INITIALIZATION
@@ -166,8 +180,11 @@ class Simulator {
     this.snapTargetToHead();
 
     this.draw();
-
     this.refresh();
+
+    // Dance
+    this.dance = new DanceController(this);
+    this.lastT = performance.now();
 
     this.animate();
   }
@@ -194,7 +211,9 @@ class Simulator {
 
   // Place the target on the current end effector and update the inputs
   snapTargetToHead() {
-    this.target.position.copy(vec(this.robot.fkVisual(this.runner.q).head));
+    this.target.position.copy(
+      vec(this.robot.fkVisual(this.runner.q).head),
+    );
 
     this.ui.syncTarget(this.target.position);
   }
@@ -215,7 +234,7 @@ class Simulator {
     this.refresh();
   }
 
-  // Advance the IK one step and report the outcome in the status field
+  // Advance the IK one step and report the outcome
   step() {
     const result = this.runner.step(this.target.position);
 
@@ -242,14 +261,13 @@ class Simulator {
      UI EVENT HANDLERS
      ===================================== */
 
-  // Manual joint slider
+  // Manual joint control
   onJointInput(i, value) {
-    this.runner.setJoint(i, value);
+    this.jointController.setJoint(i, value);
 
     this.ui.syncJoint(i, value);
 
     this.draw();
-
     this.refresh();
   }
 
@@ -282,7 +300,6 @@ class Simulator {
     this.clearTrail();
 
     this.draw();
-
     this.refresh();
 
     this.ui.setStatus("Reset");
@@ -297,7 +314,10 @@ class Simulator {
 
     this.marker.update(this.view.camera);
 
-    this.marker.updatePositionErrorLine(headVec, this.target.position);
+    this.marker.updatePositionErrorLine(
+      headVec,
+      this.target.position,
+    );
   }
 
   /* =====================================
@@ -308,14 +328,17 @@ class Simulator {
     const q = this.runner.q;
 
     const p = this.robot.fkVisual(q).head;
-
     const t = this.target.position;
 
-    const err = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z);
+    const err = Math.hypot(
+      t.x - p.x,
+      t.y - p.y,
+      t.z - p.z,
+    );
 
     this.ui.setError(err.toFixed(4) + " cm");
 
-    // Green when within the reach tolerance, ink color otherwise
+    // Green when within reach tolerance, ink color otherwise
     const col =
       err < this.cfg.reachTolerance
         ? this.cfg.reachedColor
@@ -334,19 +357,30 @@ class Simulator {
     const tick = () => {
       requestAnimationFrame(tick);
 
-      this.step();
-
-      if (!this.runner.running) {
-        this.runner.decayVel();
+      // Execute IK only when the runner is active
+      if (this.runner.running) {
+        this.step();
       }
+
+      // dance
+      const now = performance.now();
+      const dt = Math.min(0.033, Math.max(0.001, (now - this.lastT) / 1000));
+      this.lastT = now;
+
+      this.dance.update(dt);
+
+      // Update manually controlled joint velocities
+      this.jointController.decayVel();
 
       this.view.updateControls();
 
       this.draw();
-
       this.refresh();
 
-      this.kinTable.update(this.runner.q, this.runner.qdot);
+      this.kinTable.update(
+        this.runner.q,
+        this.runner.qdot,
+      );
 
       this.ellipsoidVisual.update(this.runner.q);
 
