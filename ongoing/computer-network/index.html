@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCP 시뮬레이터</title>
+<style>
+:root{
+  --bg:#f7f8fa;--card:#ffffff;--fg:#1d2330;--mut:#667085;--line:#d5d9e0;
+  --blue:#2f6fed;--green:#1f9d55;--amber:#d99a00;--red:#d93a3a;--gray:#98a0ac;
+  --blue-s:#e6eefe;--green-s:#e0f4e8;--amber-s:#fbf0d0;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#121418;--card:#1b1e24;--fg:#e8eaf0;--mut:#9aa3b2;--line:#363b45;
+    --blue:#6c9cff;--green:#4cc583;--amber:#f0c244;--red:#ff6e6e;--gray:#6f7787;
+    --blue-s:#1f2d4d;--green-s:#1c3a2b;--amber-s:#3d3418;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 "Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;padding:20px;max-width:900px;margin:0 auto}
+h1{font-size:20px;margin:0 0 2px}
+.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+button.main{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;color:var(--mut)}
+label b{color:var(--fg);min-width:2.2em;display:inline-block}
+input[type=range]{width:100px}
+.scroll{overflow-x:auto}
+.stage{display:grid;grid-template-columns:120px minmax(420px,1fr) 120px;gap:10px;min-width:700px}
+.host{border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.host h3{margin:0;font-size:15px}
+.chip{font-size:12px;padding:2px 6px;border-radius:4px;background:var(--line);color:var(--fg);align-self:center}
+.chip.ok{background:var(--green-s);color:var(--green)}
+.chip.mid{background:var(--amber-s);color:var(--amber)}
+.tbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.tbar i{display:block;height:100%;width:0;background:var(--amber)}
+.tlabel{font-size:11px;color:var(--mut)}
+.ch{position:relative;height:170px;border-radius:8px;background:var(--bg);border:1px dashed var(--line)}
+.lane{position:absolute;left:0;right:0;height:0;border-top:1px solid var(--line)}
+.lane span{position:absolute;left:8px;top:-18px;font-size:11px;color:var(--mut)}
+.pkt{position:absolute;width:62px;height:26px;line-height:26px;text-align:center;font-size:12px;font-weight:600;border-radius:5px;color:#fff;
+  transition-property:left;transition-timing-function:linear;user-select:none}
+.pkt.data{background:var(--blue);cursor:pointer}
+.pkt.retx{background:var(--amber);cursor:pointer}
+.pkt.ack{background:var(--green);cursor:pointer}
+.pkt.ctl{background:var(--gray)}
+.pkt.lost{background:var(--red);opacity:0;transition:opacity .8s,background .1s;text-decoration:line-through}
+.bar-title{font-weight:600;margin-bottom:6px}
+.bar{position:relative;display:grid;grid-template-columns:repeat(12,1fr);margin:6px 0 4px}
+.bar i{font-style:normal;text-align:center;font-size:12px;padding:6px 0;border:1px solid var(--line);margin-right:-1px;background:var(--card);color:var(--mut)}
+.bar i.ack{background:var(--green-s);color:var(--green);border-color:var(--green)}
+.bar i.out{background:var(--blue-s);color:var(--blue);border-color:var(--blue)}
+.bar i.can{color:var(--fg)}
+.bar i.buf{background:var(--amber-s);color:var(--amber);border-color:var(--amber)}
+.bar i.nxt{font-weight:700;color:var(--fg);border-color:var(--fg)}
+.bar i.off{border-style:dashed;opacity:.55}
+.win{position:absolute;top:-3px;bottom:-3px;border:2px solid var(--fg);border-radius:4px;pointer-events:none;transition:left .35s,width .35s}
+.legend{font-size:12px;color:var(--mut)}
+.legend s{display:inline-block;width:10px;height:10px;border:1px solid;margin:0 3px 0 10px;vertical-align:-1px;text-decoration:none}
+.legend s:first-child{margin-left:0}
+.log{height:150px;overflow:auto;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.log div{padding:1px 0}
+.log .w{color:var(--red)}.log .g{color:var(--green)}.log .a{color:var(--amber)}
+.note{font-size:12px;color:var(--mut);margin:0}
+</style>
+</head>
+<body>
+<h1>TCP 시뮬레이터</h1>
+<p class="sub">연결 설정 → 슬라이딩 윈도우 데이터 전송 → 연결 종료. 패킷을 클릭하면 그 패킷이 유실됩니다.</p>
+
+<div class="card controls">
+  <button id="bConn" class="main">1. 연결 (3-way)</button>
+  <button id="bSend" class="main">2. 데이터 전송 (12 seg)</button>
+  <button id="bClose" class="main">3. 연결 종료 (4-way)</button>
+  <button id="bReset">초기화</button>
+  <label>윈도우 <b id="vW">4</b><input id="rW" type="range" min="1" max="8" value="4"></label>
+  <label>유실률 <b id="vL">15%</b><input id="rL" type="range" min="0" max="60" step="5" value="15"></label>
+  <label>속도 <b id="vS">1x</b><input id="rS" type="range" min="0.5" max="3" step="0.5" value="1"></label>
+</div>
+
+<div class="card scroll">
+  <div class="stage">
+    <div class="host"><h3>Client<br>(Sender)</h3><span id="cSt" class="chip">CLOSED</span>
+      <div class="tbar"><i id="tb"></i></div><span class="tlabel">재전송 타이머</span></div>
+    <div class="ch" id="ch">
+      <div class="lane" style="top:31%"><span>데이터 (SEQ) →</span></div>
+      <div class="lane" style="top:75%"><span>← 확인응답 (ACK = 다음에 받을 번호)</span></div>
+    </div>
+    <div class="host"><h3>Server<br>(Receiver)</h3><span id="sSt" class="chip">LISTEN</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="bar-title">Sender 윈도우 <span class="legend">(굵은 테두리 = 현재 윈도우)</span></div>
+  <div class="bar" id="sBar"><div class="win" id="sWin"></div></div>
+  <div class="legend"><s style="background:var(--green-s);border-color:var(--green)"></s>ACK 완료<s style="background:var(--blue-s);border-color:var(--blue)"></s>전송함 / ACK 대기<s style="border-color:var(--line)"></s>전송 가능<s style="border-style:dashed;border-color:var(--line)"></s>윈도우 밖</div>
+  <div class="bar-title" style="margin-top:16px">Receiver 윈도우</div>
+  <div class="bar" id="rBar"><div class="win" id="rWin"></div></div>
+  <div class="legend"><s style="background:var(--green-s);border-color:var(--green)"></s>순서대로 수신·전달<s style="background:var(--amber-s);border-color:var(--amber)"></s>순서 어긋나 버퍼 저장<s style="border-color:var(--fg)"></s>다음 기대 번호</div>
+</div>
+
+<div class="card"><div class="log" id="log"></div></div>
+<p class="note">단순화: 세그먼트 단위 번호(실제 TCP는 바이트 단위), 누적 ACK, 타임아웃 재전송, 3중복 ACK 시 빠른 재전송. 윈도우를 1로 두면 Stop-and-Wait로 동작합니다. 연결 설정/종료 패킷은 유실되지 않습니다.</p>
+
+<script>
+const $=id=>document.getElementById(id);
+const N=12, TRAVEL=1100, GAP=240, PW=62;
+let gen=0, speed=1, loss=15, busy=false;
+let C,Sv,S,R;
+
+function after(ms,fn){const g=gen;return setTimeout(()=>{if(g===gen)fn()},ms)}
+function log(t,c=''){const d=document.createElement('div');d.className=c;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9}
+
+function init(){
+  gen++;
+  C='CLOSED';Sv='LISTEN';busy=false;
+  S={base:0,next:0,wnd:+$('rW').value,dup:0,timer:null,free:0,active:false};
+  R={exp:0,buf:new Set()};
+  $('ch').querySelectorAll('.pkt').forEach(e=>e.remove());
+  $('log').innerHTML='';stopTimer();
+  log('준비됨. "연결"을 눌러 3-way handshake를 시작하세요.');
+  render();
+}
+
+/* ---------- packet animation ---------- */
+function fly(cls,txt,dir,lossy,arrive){
+  const T=TRAVEL/speed, el=document.createElement('div');
+  el.className='pkt '+cls;el.textContent=txt;
+  el.style.top=(dir>0?31:75)+'%';el.style.marginTop='-13px';
+  const L='0px',Rt=`calc(100% - ${PW}px)`;
+  el.style.left=dir>0?L:Rt;
+  $('ch').appendChild(el);el.getBoundingClientRect();
+  el.style.transitionDuration=T+'ms';
+  el.style.left=dir>0?Rt:L;
+  let dead=false;
+  const kill=why=>{
+    if(dead)return;dead=true;
+    el.style.left=getComputedStyle(el).left;el.classList.add('lost');
+    log(`✕ ${txt} 유실${why||''}`,'w');
+    setTimeout(()=>el.remove(),900);
+  };
+  if(lossy){
+    el.title='클릭하면 유실';
+    el.onclick=()=>kill(' (직접 제거)');
+    if(Math.random()*100<loss) after(T*(.35+Math.random()*.3),()=>kill());
+  }
+  after(T,()=>{if(dead)return;el.remove();arrive()});
+}
+
+/* ---------- handshake / teardown ---------- */
+function connect(){
+  busy=true;C='SYN_SENT';log('Client → SYN');render();
+  fly('ctl','SYN',1,false,()=>{
+    Sv='SYN_RCVD';log('Server → SYN+ACK');render();
+    fly('ctl','SYN+ACK',-1,false,()=>{
+      C='ESTABLISHED';log('Client → ACK (연결 설정 완료)','g');render();
+      fly('ctl','ACK',1,false,()=>{Sv='ESTABLISHED';busy=false;log('양쪽 ESTABLISHED. 데이터를 전송할 수 있습니다.','g');render()});
+    });
+  });
+}
+function closeConn(){
+  busy=true;C='FIN_WAIT_1';log('Client → FIN');render();
+  fly('ctl','FIN',1,false,()=>{
+    Sv='CLOSE_WAIT';render();
+    fly('ctl','ACK',-1,false,()=>{
+      C='FIN_WAIT_2';log('Server → ACK (Server는 남은 데이터 정리 후 FIN)');Sv='LAST_ACK';render();
+      fly('ctl','FIN',-1,false,()=>{
+        C='TIME_WAIT';log('Server → FIN, Client → ACK');render();
+        fly('ctl','ACK',1,false,()=>{
+          Sv='CLOSED';render();
+          after(1200,()=>{C='CLOSED';Sv='LISTEN';busy=false;log('연결 종료 완료','g');render()});
+        });
+      });
+    });
+  });
+}
+
+/* ---------- data transfer ---------- */
+const rto=()=>3 * TRAVEL / speed;
+function startTimer(){
+  clearTimeout(S.timer);const g=gen;
+  S.timer=setTimeout(()=>{if(g===gen)onTimeout()},rto());
+  const b=$('tb');b.style.transition='none';b.style.width='100%';b.getBoundingClientRect();
+  b.style.transition=`width ${rto()}ms linear`;b.style.width='0';
+}
+function stopTimer(){if(S)clearTimeout(S.timer);const b=$('tb');b.style.transition='none';b.style.width='0'}
+function onTimeout(){
+  if(S.base>=S.next)return;
+  log(`⏱ 타임아웃 → SEQ ${S.base} 재전송`,'a');
+  tx(S.base,true);startTimer();
+}
+function tx(seq,re){
+  log(`Client → SEQ ${seq}${re?' (재전송)':''}`);
+  fly(re?'retx':'data',`SEQ ${seq}`,1,true,()=>rxData(seq));
+  if(!re&&seq===S.base)startTimer();
+}
+function pump(){
+  while(S.next<N&&S.next<S.base+S.wnd){
+    const seq=S.next++, now=performance.now();
+    const d=Math.max(0,S.free-now);S.free=now+d+GAP/speed;
+    after(d,()=>{tx(seq,false);render()});
+  }
+  render();
+}
+function rxData(seq){
+  const old=R.exp;
+  if(seq<R.exp){log(`Server: SEQ ${seq} 중복 → 버림`)}
+  else if(seq<R.exp+S.wnd){
+    R.buf.add(seq);
+    while(R.buf.has(R.exp)){R.buf.delete(R.exp);R.exp++}
+    log(seq===old?`Server: SEQ ${seq} 정상 수신`:`Server: SEQ ${seq} 순서 어긋남 → 버퍼 저장`,seq===old?'g':'a');
+  }
+  const a=R.exp;render();
+  fly('ack',`ACK ${a}`,-1,true,()=>rxAck(a));
+}
+function rxAck(a){
+  if(a>S.base){
+    log(`Client: ACK ${a} 수신 → 윈도우 이동 (SEQ 0~${a-1} 완료)`,'g');
+    S.base=a;S.dup=0;
+    if(S.base>=N){stopTimer();S.active=false;log('✔ 12개 세그먼트 전송 완료','g');render();return}
+    if(S.base<S.next)startTimer();else stopTimer();
+    pump();
+  }else if(a===S.base&&S.base<S.next){
+    S.dup++;log(`Client: 중복 ACK ${a} (${S.dup}/3)`,'a');
+    if(S.dup===3){log(`빠른 재전송: 타임아웃 전에 SEQ ${S.base} 재전송`,'a');tx(S.base,true);startTimer();S.dup=0}
+  }
+  render();
+}
+
+/* ---------- render ---------- */
+const sCells=[],rCells=[];
+for(let i=0;i<N;i++){
+  for(const [bar,arr] of [[$('sBar'),sCells],[$('rBar'),rCells]]){
+    const e=document.createElement('i');e.textContent=i;bar.insertBefore(e,bar.lastElementChild);arr.push(e);
+  }
+}
+function chip(el,s){el.textContent=s;el.className='chip'+(s==='ESTABLISHED'?' ok':(s==='CLOSED'||s==='LISTEN')?'':' mid')}
+function render(){
+  chip($('cSt'),C);chip($('sSt'),Sv);
+  for(let i=0;i<N;i++){
+    sCells[i].className=i<S.base?'ack':i<S.next?'out':i<S.base+S.wnd?'can':'off';
+    rCells[i].className=i<R.exp?'ack':R.buf.has(i)?'buf':i===R.exp?'nxt':i<R.exp+S.wnd?'':'off';
+  }
+  const w=(b)=>[(b/N*100)+'%',(Math.min(S.wnd,N-b)/N*100)+'%'];
+  let [l,wd]=w(S.base);$('sWin').style.left=l;$('sWin').style.width=wd;
+  [l,wd]=w(R.exp);$('rWin').style.left=l;$('rWin').style.width=wd;
+  $('bConn').disabled=busy||C!=='CLOSED';
+  $('bSend').disabled=busy||C!=='ESTABLISHED'||S.active;
+  $('bClose').disabled=busy||C!=='ESTABLISHED'||S.active;
+}
+
+/* ---------- events ---------- */
+$('bConn').onclick=connect;
+$('bClose').onclick=closeConn;
+$('bReset').onclick=init;
+$('bSend').onclick=()=>{
+  S.base=S.next=0;S.dup=0;S.free=0;R.exp=0;R.buf.clear();S.active=true;
+  log(`데이터 전송 시작 (윈도우 ${S.wnd}${S.wnd===1?' = Stop-and-Wait':''})`);
+  pump();
+};
+$('rW').oninput=e=>{
+  S.wnd=+e.target.value;$('vW').textContent=S.wnd;
+  if(S.active)pump();else render();
+};
+$('rL').oninput=e=>{loss=+e.target.value;$('vL').textContent=loss+'%'};
+$('rS').oninput=e=>{speed=+e.target.value;$('vS').textContent=speed+'x'};
+init();
+</script>
+</body>
+</html>

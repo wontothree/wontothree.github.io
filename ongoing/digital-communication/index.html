@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Digital Comm Blocks</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fafafa;color:#111;font:13px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif}
+.app{max-width:1200px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 10px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+button{border:1px solid #111;background:#fff;padding:6px 12px;font:inherit;cursor:pointer;border-radius:4px}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.rec{background:#dc2626;border-color:#dc2626;color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+#msg{color:#555}
+.lab{font-size:11px;color:#666;margin:6px 0 0}
+.tag{font-weight:700;margin:14px 0 6px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:34px 32px}
+.b{position:relative;border:1px solid #bbb;background:#fff;padding:8px;min-width:0;transition:border-color .2s}
+.b.on{border:2px solid #111;padding:7px}
+.b h3{margin:0;font-size:13px}
+.b h3 small{display:block;font-weight:400;color:#666;font-size:11px}
+canvas{display:block;width:100%;height:64px;margin:6px 0;background:#fcfcfc;border:1px solid #eee}
+.cap{font:11px/1.6 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;color:#333;min-height:18px}
+.cap i{color:#dc2626;font-style:normal;font-weight:700}
+input[type=range]{width:100%;margin:2px 0}
+select{width:100%;padding:4px}
+.r::after,.l::after,.d::after{position:absolute;font-size:18px;color:#111}
+.r::after{content:"→";right:-26px;top:45%}
+.l::after{content:"←";left:-26px;top:45%}
+.d::after{content:"↓";left:50%;bottom:-27px}
+.sm{font-size:11px;color:#555;display:block}
+@media (max-width:800px){.g{grid-template-columns:1fr}.b{grid-area:auto!important}.r::after,.l::after,.d::after{content:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<h1>디지털 통신 블록 시뮬레이션</h1>
+<div class="bar">
+  <button id="start" class="rec">● 시작</button>
+  <button id="stop" disabled>■ 정지</button>
+  <input type="file" id="fin" accept="audio/*" aria-label="오디오 파일 선택">
+  <span id="msg">시작을 누르고 말한 뒤 정지를 누르면, 그 구간이 아래 블록을 차례로 통과합니다.</span>
+</div>
+
+<div class="tag">Tx (Transmitter)</div>
+<div class="g">
+  <div class="b r" id="b1" style="grid-area:1/1"><h3>Source<small>m(t)</small></h3>
+    <canvas id="cs"></canvas><div class="cap" id="t1">-</div><button id="pw" disabled>▶ 녹음 원음</button> <button id="po" disabled>▶ 변환 후 원본</button></div>
+  <div class="b r" id="b2" style="grid-area:1/2"><h3>Source encoding<small>A/D (PCM), compression (redundancy −)</small></h3>
+    <canvas id="ca"></canvas>
+    <label class="sm">양자화 비트 b = <b id="vb">8</b><input type="range" id="bits" min="3" max="8" value="8"></label>
+    <label class="sm"><input type="checkbox" id="comp"> μ-law 압축(compander)</label>
+    <div class="cap" id="t2">-</div></div>
+  <div class="b r" id="b3" style="grid-area:1/3"><h3>Channel encoding<small>ECC, repetition (redundancy +)</small></h3>
+    <label class="sm">반복 횟수 n<select id="rep"><option>1</option><option selected>3</option><option>5</option><option>7</option></select></label>
+    <div class="cap" id="t3">-</div></div>
+  <div class="b d" id="b4" style="grid-area:1/4"><h3>Modulation<small>0: cos 2πfct, 1: −cos 2πfct</small></h3>
+    <canvas id="cm"></canvas><div class="cap" id="t4">-</div></div>
+</div>
+
+<div class="g" style="margin-top:34px">
+  <div class="b d" id="b5" style="grid-area:1/4"><h3>Channel (AWGN)<small>+ n(t)</small></h3>
+    <canvas id="cr"></canvas>
+    <label class="sm">Eb/N0 = <b id="vs">12</b> dB<input type="range" id="snr" min="-4" max="14" step="0.5" value="12"></label></div>
+</div>
+
+<div class="tag" style="margin-top:34px">Rx (Receiver)</div>
+<div class="g">
+  <div class="b" id="b9" style="grid-area:1/1"><h3>Sink<small>m̂(t)</small></h3>
+    <canvas id="cn"></canvas><div class="cap" id="t9">-</div><button id="pr" disabled>▶ 수신 재생</button></div>
+  <div class="b l" id="b8" style="grid-area:1/2"><h3>Source decoding<small>D/A, decompression</small></h3>
+    <canvas id="cd"></canvas><div class="cap" id="t8">-</div></div>
+  <div class="b l" id="b7" style="grid-area:1/3"><h3>Channel decoding<small>majority vote</small></h3>
+    <div class="cap" id="t7">-</div></div>
+  <div class="b l" id="b6" style="grid-area:1/4"><h3>Demodulation<small>hard decision</small></h3>
+    <div class="cap" id="t6">-</div></div>
+</div>
+<p class="lab">파형·비트 단위 미리보기는 정지 구간 최대 진폭 샘플의 앞 4비트로 계산하고, BER과 SNR은 구간 전체로 계산합니다. 붉은색은 오류입니다.</p>
+</div>
+<script>
+'use strict';
+/* =====================================================================
+   0. COMMON : 설정 · 유틸 · 그리기 · 오디오 입출력 · Compander
+   ===================================================================== */
+const CFG = { FS: 16000, MU: 255, MAX_SEC: 6, K: 16, PREVIEW_BITS: 4 };
+const COLOR = { ink: '#111', blue: '#2563eb', red: '#dc2626', gray: '#999' };
+const TAU = 2 * Math.PI;
+const $ = id => document.getElementById(id);
+
+const Util = {
+  randn() { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * Math.random()); },
+  snrDb(ref, x) { let p = 0, e = 0; for (let i = 0; i < ref.length; i++) { p += ref[i] * ref[i]; e += (ref[i] - x[i]) ** 2; } return e ? 10 * Math.log10(p / e) : 99; },
+  countDiff(a, b) { let c = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) c++; return c; },
+  bitsHtml(a, ref) { return Array.from(a, (v, i) => ref && v !== ref[i] ? '<i>' + v + '</i>' : v).join(''); },
+  groupHtml(a, n, ref) { const o = []; for (let i = 0; i < a.length; i += n) o.push(Util.bitsHtml(a.slice(i, i + n), ref && ref.slice(i, i + n))); return o.join(' '); },
+  zoomWindow(x, peak, len = 48) {
+    const N = x.length, s = Math.max(0, Math.min(peak - 20, N - len)), M = Math.min(len, N - s);
+    let a = .05; for (let i = s; i < s + M; i++) a = Math.max(a, Math.abs(x[i]));
+    return { s, M, a: a * 1.3 };
+  }
+};
+
+/* compressor / expander 한 쌍 (μ-law). 압축은 Tx, 팽창은 Rx에서 사용 */
+const Compander = {
+  compress(v) { return Math.sign(v) * Math.log1p(CFG.MU * Math.abs(v)) / Math.log1p(CFG.MU); },
+  expand(y) { return Math.sign(y) * (Math.pow(1 + CFG.MU, Math.abs(y)) - 1) / CFG.MU; }
+};
+
+const Draw = {
+  fit(id) {
+    const c = $(id), d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    c.width = w * d; c.height = h * d;
+    const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+    return [g, w, h];
+  },
+  line(g, pts, col, lw) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); },
+  envelope(id, A, col) {                       /* 긴 파형: 픽셀당 min/max */
+    const [g, w, h] = Draw.fit(id); g.strokeStyle = col; g.lineWidth = 1; g.beginPath();
+    for (let p = 0; p < w; p++) {
+      const i0 = Math.floor(p / w * A.length), i1 = Math.max(i0 + 1, Math.floor((p + 1) / w * A.length)); let lo = 1, hi = -1;
+      for (let i = i0; i < i1 && i < A.length; i++) { lo = Math.min(lo, A[i]); hi = Math.max(hi, A[i]); }
+      g.moveTo(p + .5, h / 2 - hi * (h / 2 - 3)); g.lineTo(p + .5, h / 2 - lo * (h / 2 - 3));
+    }
+    g.stroke();
+  },
+  bitWave(id, A, bits, col) {                  /* 비트 구간 구분선 + 파형 + 비트 값 */
+    const [g, w, h] = Draw.fit(id), bw = w / bits.length;
+    g.strokeStyle = '#ddd'; g.lineWidth = .6;
+    for (let i = 0; i < bits.length; i++) { g.beginPath(); g.moveTo(i * bw, 0); g.lineTo(i * bw, h); g.stroke(); }
+    Draw.line(g, Array.from(A, (v, i) => [i / A.length * w, h / 2 - v * (h / 2 - 12)]), col, 1.3);
+    g.fillStyle = COLOR.ink; g.font = '10px monospace';
+    for (let i = 0; i < bits.length; i++) g.fillText(bits[i], i * bw + bw / 2 - 3, h - 2);
+  },
+  zoom(id, win) {                              /* 확대 구간 좌표계 */
+    const [g, w, h] = Draw.fit(id), { s, M, a } = win;
+    return { g, w, h, Y: v => h / 2 - v / a * (h / 2 - 4), xp: i => (i - s) / (M - 1) * w, ix: Array.from({ length: M }, (_, k) => k + s) };
+  }
+};
+
+const AudioIO = {
+  ac: null, node: null,
+  ctx() { return this.ac || (this.ac = new (window.AudioContext || window.webkitAudioContext)()); },
+  async play(A, rate) { this.stop(); const c = this.ctx(); await c.resume(); const b = c.createBuffer(1, A.length, rate); b.copyToChannel(A, 0); this._start(b); },
+  async playBuffer(b) { this.stop(); await this.ctx().resume(); this._start(b); },
+  _start(b) { const s = this.ac.createBufferSource(); s.buffer = b; s.connect(this.ac.destination); s.start(); this.node = s; },
+  stop() { try { this.node && this.node.stop(); } catch (e) { } this.node = null; }
+};
+
+/* =====================================================================
+   1. SOURCE : 마이크/파일 입력 → 16 kHz 표본 m(t)
+   ===================================================================== */
+const Source = {
+  raw: null, rec: null,
+  async startRecording(onTick) {
+    let st;
+    try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) { return false; }
+    const ac = AudioIO.ctx(); await ac.resume();
+    const src = ac.createMediaStreamSource(st), an = ac.createAnalyser(), sp = ac.createScriptProcessor(4096, 1, 1), chunks = [];
+    an.fftSize = 1024;
+    sp.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(an); src.connect(sp); sp.connect(ac.destination);
+    this.rec = { st, src, sp, chunks };
+    const buf = new Float32Array(an.fftSize), t0 = performance.now(), self = this;
+    (function loop() {
+      if (!self.rec) return;
+      an.getFloatTimeDomainData(buf); self.renderLive(buf);
+      const t = (performance.now() - t0) / 1000; onTick(t);
+      if (t < CFG.MAX_SEC) requestAnimationFrame(loop);
+    })();
+    return true;
+  },
+  stopRecording() {
+    const r = this.rec; if (!r) return false;
+    this.rec = null; r.st.getTracks().forEach(t => t.stop()); r.sp.disconnect(); r.src.disconnect();
+    const n = r.chunks.reduce((a, c) => a + c.length, 0), b = AudioIO.ctx().createBuffer(1, Math.max(n, 1), AudioIO.ac.sampleRate); let o = 0;
+    r.chunks.forEach(c => { b.copyToChannel(c, 0, o); o += c.length; });
+    this.raw = b; return true;
+  },
+  async loadFile(file) { this.raw = await AudioIO.ctx().decodeAudioData(await file.arrayBuffer()); },
+  async toSamples() {                          /* 리샘플링(FS) + 피크 정규화 */
+    const n = Math.max(1, Math.ceil(Math.min(this.raw.duration, CFG.MAX_SEC) * CFG.FS)), oc = new OfflineAudioContext(1, n, CFG.FS), s = oc.createBufferSource();
+    s.buffer = this.raw; s.connect(oc.destination); s.start();
+    const x = Float32Array.from((await oc.startRendering()).getChannelData(0));
+    let m = 0, peak = 0; for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > m) { m = Math.abs(x[i]); peak = i; }
+    if (m < 1e-3) return null;
+    for (let i = 0; i < x.length; i++) x[i] *= .95 / m;
+    return { x, peak };
+  },
+  renderLive(buf) { const [g, w, h] = Draw.fit('cs'); Draw.line(g, Array.from(buf, (v, i) => [i / buf.length * w, h / 2 - v * (h / 2 - 3) * 2]), COLOR.red, 1.2); },
+  render(S) {
+    Draw.envelope('cs', S.x, COLOR.ink);
+    $('t1').textContent = 'm(t): ' + (S.N / CFG.FS).toFixed(1) + ' s 구간, ' + CFG.FS / 1000 + ' kHz로 표본화 (' + S.N + ' 샘플)';
+  }
+};
+
+/* =====================================================================
+   2. SOURCE ENCODING : (compressor) → 균등 양자화 → 이진 부호화
+   ===================================================================== */
+const SourceEncoding = {
+  quantize(v, L, useComp) {
+    const y = useComp ? Compander.compress(v) : v;
+    return Math.min(L - 1, Math.max(0, Math.floor((y + 1) / 2 * L)));
+  },
+  encode(x, { b, useComp }) {
+    const L = 1 << b, codes = new Uint16Array(x.length), bits = new Uint8Array(x.length * b);
+    for (let i = 0; i < x.length; i++) {
+      const k = this.quantize(x[i], L, useComp); codes[i] = k;
+      for (let j = 0; j < b; j++) bits[i * b + j] = (k >> (b - 1 - j)) & 1;      /* MSB 먼저 */
+    }
+    return { codes, bits };
+  },
+  render(S) {
+    const { b, L, useComp } = S.P, { g, w, Y, xp, ix } = Draw.zoom('ca', S.win), M = S.win.M;
+    if (L <= 64) {                                                   /* 양자화 레벨 선 */
+      g.strokeStyle = '#e5e5e5'; g.lineWidth = .6;
+      for (let k = 0; k < L; k++) { const v = SourceDecoding.dequantize(k, L, useComp); if (Math.abs(v) < S.win.a) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); } }
+    }
+    Draw.line(g, ix.map(i => [xp(i), Y(S.x[i])]), COLOR.gray, 1.2);
+    const st = []; ix.forEach(i => st.push([xp(i) - w / M / 2, Y(S.Q[i])], [xp(i) + w / M / 2, Y(S.Q[i])]));
+    Draw.line(g, st, COLOR.ink, 1.6);
+    $('t2').innerHTML = b + '비트 × ' + CFG.FS / 1000 + ' kHz = <b>' + S.kbps + ' kbps</b><br>양자화 SNR ' + S.snrQ.toFixed(1) + ' dB<br>샘플 → ' + Util.bitsHtml(S.prev.info) + '… (0,1 비트열)';
+  }
+};
+
+/* =====================================================================
+   3. CHANNEL ENCODING : 반복 부호 (redundancy +)
+   ===================================================================== */
+const ChannelEncoding = {
+  encode(bits, n) {
+    const o = new Uint8Array(bits.length * n);
+    for (let i = 0; i < bits.length; i++) for (let j = 0; j < n; j++) o[i * n + j] = bits[i];
+    return o;
+  },
+  render(S) {
+    const p = S.prev, n = S.P.n;
+    $('t3').innerHTML = Util.bitsHtml(p.info) + '<br>↓ ×' + n + '<br>' + Util.groupHtml(p.coded, n) + '<br><b>' + S.kbps * n + ' kbps</b>';
+  }
+};
+
+/* =====================================================================
+   4. MODULATION : BPSK  (0 → +cos, 1 → −cos)
+   ===================================================================== */
+const Modulation = {
+  carrier(k, K) { return Math.cos(TAU * 2 * k / K); },               /* 비트당 2주기 */
+  symbols(coded) { const s = new Float32Array(coded.length); for (let i = 0; i < coded.length; i++) s[i] = coded[i] ? -1 : 1; return s; },
+  waveform(coded, K) {
+    const w = new Float32Array(coded.length * K);
+    for (let i = 0; i < coded.length; i++) for (let k = 0; k < K; k++) w[i * K + k] = (coded[i] ? -1 : 1) * this.carrier(k, K);
+    return w;
+  },
+  render(S) { Draw.bitWave('cm', S.prev.tx, S.prev.coded, COLOR.ink); $('t4').textContent = '전송 비트 ' + S.prev.coded.length + '개 → ±cos 파형'; }
+};
+
+/* =====================================================================
+   5. CHANNEL : AWGN  (y = s + n,  n ~ N(0, σ²))
+   ===================================================================== */
+const Channel = {
+  sigma(db, n) { return Math.sqrt(n / (2 * Math.pow(10, db / 10))); },  /* Eb/N0 → 심볼 잡음 표준편차 (부호율 1/n 반영) */
+  awgn(sym, sg) { const y = new Float32Array(sym.length); for (let i = 0; i < sym.length; i++) y[i] = sym[i] + sg * Util.randn(); return y; },
+  awgnWave(tx, sg, K) {                                              /* 파형 수준 (상관기 출력 분산이 σ²가 되도록 스케일) */
+    const sS = sg * Math.sqrt(K / 2), y = new Float32Array(tx.length);
+    for (let i = 0; i < tx.length; i++) y[i] = tx[i] + sS * Util.randn(); return y;
+  },
+  render(S) { Draw.bitWave('cr', S.prev.rx, S.prev.coded, COLOR.blue); }
+};
+
+/* =====================================================================
+   6. DEMODULATION : 경판정 (hard decision)
+   ===================================================================== */
+const Demodulation = {
+  hardDecision(y) { const h = new Uint8Array(y.length); for (let i = 0; i < y.length; i++) h[i] = y[i] < 0 ? 1 : 0; return h; },
+  correlate(rx, K) {                                                 /* 파형 수준: 반송파와 상관 후 부호 판정 */
+    const nb = rx.length / K, h = new Uint8Array(nb);
+    for (let i = 0; i < nb; i++) { let a = 0; for (let k = 0; k < K; k++) a += rx[i * K + k] * Modulation.carrier(k, K); h[i] = a < 0 ? 1 : 0; }
+    return h;
+  },
+  render(S) {
+    const p = S.prev, n = S.P.n;
+    $('t6').innerHTML = '송신 ' + Util.groupHtml(p.coded, n) + '<br>수신 ' + Util.groupHtml(p.hard, n, p.coded) + '<br>구간 전체 BER <b>' + (S.rawErr / S.totCoded * 100).toFixed(2) + '%</b>';
+  }
+};
+
+/* =====================================================================
+   7. CHANNEL DECODING : 다수결 (majority vote)
+   ===================================================================== */
+const ChannelDecoding = {
+  majority(hard, n) {
+    const nb = hard.length / n, o = new Uint8Array(nb);
+    for (let i = 0; i < nb; i++) { let s = 0; for (let j = 0; j < n; j++) s += hard[i * n + j]; o[i] = s * 2 > n ? 1 : 0; }
+    return o;
+  },
+  render(S) {
+    const p = S.prev;
+    $('t7').innerHTML = '다수결 ' + Util.bitsHtml(p.dec, p.info) + '<br>원본　 ' + Util.bitsHtml(p.info) + '<br>구간 전체 BER <b>' + (S.decErr / S.bits.length * 100).toFixed(2) + '%</b>';
+  }
+};
+
+/* =====================================================================
+   8. SOURCE DECODING : 비트 → 레벨 번호 → (expander) → 샘플
+   ===================================================================== */
+const SourceDecoding = {
+  dequantize(k, L, useComp) { const y = (k + .5) / L * 2 - 1; return useComp ? Compander.expand(y) : y; },
+  toCodes(bits, b, N) {
+    const codes = new Uint16Array(N);
+    for (let i = 0; i < N; i++) { let k = 0; for (let j = 0; j < b; j++) k = k * 2 + bits[i * b + j]; codes[i] = k; }
+    return codes;
+  },
+  reconstruct(codes, { b, useComp }) {
+    const L = 1 << b, r = new Float32Array(codes.length);
+    for (let i = 0; i < codes.length; i++) r[i] = this.dequantize(codes[i], L, useComp);
+    return r;
+  },
+  decode(bits, P, N) { const codes = this.toCodes(bits, P.b, N); return { codes, R: this.reconstruct(codes, P) }; },
+  render(S) {
+    const { g, Y, xp, ix } = Draw.zoom('cd', S.win);
+    Draw.line(g, ix.map(i => [xp(i), Y(S.x[i])]), COLOR.gray, 1.2);
+    ix.forEach(i => { const bad = S.errMask[i]; g.fillStyle = bad ? COLOR.red : COLOR.blue; g.beginPath(); g.arc(xp(i), Y(S.R[i]), bad ? 3.5 : 2, 0, 7); g.fill(); });
+    $('t8').textContent = '비트열 → 샘플 값 복원' + (S.P.useComp ? ' (expander)' : '') + ', 오류 샘플 ' + S.errCount + '개';
+  }
+};
+
+/* =====================================================================
+   9. SINK : 수신 신호 m̂(t) 표시 · 재생
+   ===================================================================== */
+const Sink = {
+  render(S) { Draw.envelope('cn', S.R, COLOR.blue); $('t9').innerHTML = 'm̂(t) 출력 SNR <b>' + S.snrOut.toFixed(1) + ' dB</b>'; }
+};
+
+/* =====================================================================
+   10. PIPELINE : Tx → Channel → Rx 순서로 각 모듈을 연결
+   ===================================================================== */
+const Params = { read() { const b = +$('bits').value; return { b, L: 1 << b, useComp: $('comp').checked, n: +$('rep').value, db: +$('snr').value }; } };
+const MODULES = [Source, SourceEncoding, ChannelEncoding, Modulation, Channel, Demodulation, ChannelDecoding, SourceDecoding, Sink];
+
+const Pipeline = {
+  state: null,
+  async run() {
+    if (!Source.raw) return;
+    const sig = await Source.toSamples();
+    if (!sig) { UI.msg('입력 신호가 너무 작습니다. 다시 녹음하세요.'); return; }
+    const { x, peak } = sig, N = x.length, P = Params.read();
+
+    /* ---- Tx ---- */
+    const { codes, bits } = SourceEncoding.encode(x, P);               /* 2 */
+    const Q = SourceDecoding.reconstruct(codes, P);                    /* 오류 없는 양자화 결과(SNR 비교용) */
+    const coded = ChannelEncoding.encode(bits, P.n);                   /* 3 */
+    const sym = Modulation.symbols(coded);                             /* 4 */
+
+    /* ---- Channel ---- */
+    const sg = Channel.sigma(P.db, P.n);                               /* 5 */
+    const y = Channel.awgn(sym, sg);
+
+    /* ---- Rx ---- */
+    const hard = Demodulation.hardDecision(y);                         /* 6 */
+    const bitsHat = ChannelDecoding.majority(hard, P.n);               /* 7 */
+    const { codes: codesHat, R } = SourceDecoding.decode(bitsHat, P, N); /* 8 */
+
+    /* ---- 통계 ---- */
+    const errMask = new Uint8Array(N); let errCount = 0;
+    for (let i = 0; i < N; i++) if (codesHat[i] !== codes[i]) { errMask[i] = 1; errCount++; }
+
+    /* ---- 비트·파형 수준 미리보기 (최대 진폭 샘플의 앞 비트) ---- */
+    const K = CFG.K, nb = Math.min(CFG.PREVIEW_BITS, P.b), info = bits.slice(peak * P.b, peak * P.b + nb);
+    const pc = ChannelEncoding.encode(info, P.n), tx = Modulation.waveform(pc, K), rx = Channel.awgnWave(tx, sg, K);
+    const ph = Demodulation.correlate(rx, K), pd = ChannelDecoding.majority(ph, P.n);
+
+    this.state = {
+      P, N, x, peak, win: Util.zoomWindow(x, peak), codes, bits, Q, R, errMask, errCount,
+      rawErr: Util.countDiff(hard, coded), decErr: Util.countDiff(bitsHat, bits), totCoded: coded.length,
+      snrQ: Util.snrDb(x, Q), snrOut: Util.snrDb(x, R), kbps: CFG.FS * P.b / 1000,
+      prev: { info, coded: pc, tx, rx, hard: ph, dec: pd }
+    };
+    this.renderAll();
+    UI.setPlayable(true); UI.msg('처리 완료. 재생 버튼으로 원본과 수신을 비교해 보세요.'); UI.light();
+  },
+  renderAll() { if (this.state) MODULES.forEach(m => m.render(this.state)); }
+};
+
+/* =====================================================================
+   11. UI : 버튼 · 슬라이더 · 블록 점등
+   ===================================================================== */
+const UI = {
+  tm: null,
+  msg(t) { $('msg').textContent = t; },
+  setPlayable(on) { ['pw', 'po', 'pr'].forEach(i => $(i).disabled = !on); },
+  clearLight() { for (let i = 1; i <= 9; i++) $('b' + i).classList.remove('on'); },
+  light() { this.clearLight(); for (let i = 1; i <= 9; i++) setTimeout(() => $('b' + i).classList.add('on'), (i - 1) * 160); },
+  async onStart() {
+    const ok = await Source.startRecording(t => { UI.msg('녹음 중... ' + t.toFixed(1) + ' s'); if (t >= CFG.MAX_SEC) UI.onStop(); });
+    if (!ok) { UI.msg('마이크를 사용할 수 없습니다. 권한을 허용하거나 오디오 파일을 선택하세요.'); return; }
+    $('start').disabled = true; $('stop').disabled = false; UI.setPlayable(false); UI.clearLight(); $('b1').classList.add('on');
+  },
+  onStop() {
+    if (Source.stopRecording()) { $('start').disabled = false; Pipeline.run(); } else AudioIO.stop();
+  },
+  async onFile(e) {
+    const f = e.target.files[0]; if (!f) return;
+    try { await Source.loadFile(f); $('stop').disabled = false; Pipeline.run(); } catch (x) { UI.msg('파일을 읽을 수 없습니다.'); }
+  },
+  syncLabels() { $('vb').textContent = $('bits').value; $('vs').textContent = $('snr').value; },
+  bind() {
+    $('start').onclick = () => UI.onStart();
+    $('stop').onclick = () => UI.onStop();
+    $('fin').onchange = e => UI.onFile(e);
+    $('pw').onclick = () => AudioIO.playBuffer(Source.raw);
+    $('po').onclick = () => AudioIO.play(Pipeline.state.x, CFG.FS);
+    $('pr').onclick = () => AudioIO.play(Pipeline.state.R, CFG.FS);
+    ['bits', 'comp', 'rep', 'snr'].forEach(id => $(id).addEventListener('input', () => {
+      UI.syncLabels(); clearTimeout(UI.tm); UI.tm = setTimeout(() => Pipeline.run(), 150);
+    }));
+    addEventListener('resize', () => Pipeline.renderAll());
+    UI.syncLabels();
+  }
+};
+
+UI.bind();
+</script>
+</body>
+</html>
